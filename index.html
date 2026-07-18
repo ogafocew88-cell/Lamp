@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Lamplight — Study Tracker</title>
+<meta name="theme-color" content="#12141C">
+<meta name="description" content="Countdown study timer with session log and daily average stats.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lamplight">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&display=swap');
+
+  :root{
+    --bg:#12141C;
+    --bg-glow: radial-gradient(120% 90% at 50% -10%, #232840 0%, #12141C 55%);
+    --surface:#1B1F2C;
+    --surface-raised:#212637;
+    --line: rgba(242,166,90,0.12);
+    --amber:#F2A65A;
+    --amber-dim: rgba(242,166,90,0.22);
+    --green:#6FCF97;
+    --text:#EDEEF2;
+    --text-muted:#8A8FA3;
+    --text-faint:#565C71;
+    --danger:#E0685A;
+    --radius:20px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    background: var(--bg-glow);
+    color:var(--text);
+    font-family:'Inter', sans-serif;
+    display:flex;
+    justify-content:center;
+    min-height:100vh;
+    overscroll-behavior-y:none;
+  }
+  .app{
+    width:100%;
+    max-width:460px;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    padding: max(20px, env(safe-area-inset-top)) 20px 0 20px;
+  }
+
+  /* ---------- Header ---------- */
+  header{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    margin-bottom:22px;
+  }
+  .wordmark{
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:700;
+    font-size:22px;
+    letter-spacing:0.01em;
+  }
+  .wordmark span{ color:var(--amber); }
+  .date-chip{
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px;
+    color:var(--text-muted);
+    letter-spacing:0.03em;
+  }
+
+  main{ flex:1; padding-bottom:110px; }
+  .view{ display:none; animation:fade .25s ease; }
+  .view.active{ display:block; }
+  @keyframes fade{ from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);} }
+
+  /* ---------- Timer view ---------- */
+  .ring-wrap{
+    position:relative;
+    width:266px; height:286px;
+    margin: 6px auto 20px auto;
+    display:flex; align-items:flex-end; justify-content:center;
+  }
+  .candle-svg{ width:100%; height:100%; overflow:visible; }
+  #waxBody{ transition: y 1s linear, height 1s linear; }
+  #waxPuddle{ transition: rx 1s linear, opacity .6s linear; }
+  #dripLeft, #dripRight{ transition: height 1s linear, opacity .6s linear; }
+  .flame{
+    transform-origin: 50% 100%;
+    animation: flicker 1.6s ease-in-out infinite;
+  }
+  .flame.out{ animation:none; opacity:0; transition:opacity .8s ease; }
+  @keyframes flicker{
+    0%,100%{ transform:scaleY(1) scaleX(1) rotate(0deg); }
+    25%{ transform:scaleY(1.06) scaleX(0.95) rotate(-2deg); }
+    50%{ transform:scaleY(0.94) scaleX(1.05) rotate(1.5deg); }
+    75%{ transform:scaleY(1.03) scaleX(0.97) rotate(-1deg); }
+  }
+  .ring-center{
+    position:absolute; top:6px; left:0; right:0;
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+  }
+  .ring-time{
+    font-family:'JetBrains Mono', monospace;
+    font-size:40px; font-weight:600; letter-spacing:0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .ring-subject{
+    font-size:13px; color:var(--text-muted); max-width:200px; text-align:center;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .ring-state{
+    font-size:10px; text-transform:uppercase; letter-spacing:0.14em; color:var(--amber);
+    height:12px;
+  }
+
+  /* ---------- Reward overlay ---------- */
+  .reward-overlay{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; text-align:center; padding:20px;
+    background: radial-gradient(120% 100% at 50% 30%, rgba(242,166,90,0.16), rgba(18,20,28,0.94) 70%);
+    border-radius:24px;
+    opacity:0; pointer-events:none;
+    transition: opacity .5s ease;
+  }
+  .reward-overlay.show{ opacity:1; pointer-events:auto; }
+  .reward-emoji{ font-size:40px; animation: pop .5s ease; }
+  @keyframes pop{ 0%{ transform:scale(0.5); opacity:0; } 60%{ transform:scale(1.12); } 100%{ transform:scale(1); opacity:1; } }
+  .reward-title{
+    font-family:'Space Grotesk', sans-serif; font-weight:700; font-size:19px; color:var(--amber);
+  }
+  .reward-sub{ font-size:13px; color:var(--text-muted); max-width:220px; }
+
+  .subject-input{
+    width:100%;
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:13px 16px;
+    color:var(--text);
+    font-family:'Inter', sans-serif;
+    font-size:15px;
+    margin-bottom:12px;
+  }
+  .subject-input::placeholder{ color:var(--text-faint); }
+  .subject-input:focus{ outline:none; border-color:var(--amber); }
+
+  .chip-row{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
+  .chip{
+    padding:7px 13px; border-radius:100px; font-size:12.5px;
+    background:var(--surface); border:1px solid var(--line); color:var(--text-muted);
+  }
+  .chip.active{ background:var(--amber-dim); border-color:var(--amber); color:var(--amber); }
+
+  .preset-row{ display:flex; gap:10px; margin-bottom:20px; }
+  .preset{
+    flex:1; text-align:center; padding:12px 0; border-radius:14px;
+    background:var(--surface); border:1px solid var(--line);
+    font-family:'JetBrains Mono', monospace; font-size:14px; font-weight:600;
+    color:var(--text-muted);
+  }
+  .preset.active{ background:var(--amber-dim); color:var(--amber); border-color:var(--amber); }
+
+  .controls{ display:flex; gap:12px; }
+  .btn{
+    flex:1; border:none; border-radius:16px; padding:16px 0;
+    font-family:'Space Grotesk', sans-serif; font-weight:600; font-size:15px;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  .btn-primary{ background:var(--amber); color:#1B1400; }
+  .btn-primary:active{ opacity:0.85; }
+  .btn-ghost{ background:var(--surface); color:var(--text-muted); border:1px solid var(--line); }
+  .btn-danger{ background:rgba(224,104,90,0.14); color:var(--danger); border:1px solid rgba(224,104,90,0.3); }
+
+  /* ---------- Stats view ---------- */
+  .stat-grid{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px; }
+  .stat-card{
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--radius);
+    padding:18px;
+  }
+  .stat-card.wide{ grid-column:1 / -1; }
+  .stat-label{ font-size:11.5px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; }
+  .stat-value{ font-family:'JetBrains Mono', monospace; font-size:26px; font-weight:600; }
+  .stat-value small{ font-size:13px; color:var(--text-muted); font-weight:500; margin-left:4px; }
+  .stat-sub{ font-size:12px; color:var(--text-faint); margin-top:4px; }
+
+  .section-title{
+    font-family:'Space Grotesk', sans-serif; font-weight:600; font-size:15px;
+    margin: 22px 0 12px 0; color:var(--text);
+  }
+
+  .bar-row{ display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .bar-label{ width:64px; font-size:11px; color:var(--text-muted); font-family:'JetBrains Mono', monospace; flex-shrink:0; }
+  .bar-track{ flex:1; height:10px; background:var(--surface); border-radius:6px; overflow:hidden; }
+  .bar-fill{ height:100%; background:linear-gradient(90deg, var(--amber), var(--green)); border-radius:6px; }
+  .bar-val{ width:44px; text-align:right; font-size:11px; color:var(--text-faint); font-family:'JetBrains Mono', monospace; flex-shrink:0; }
+
+  .subject-list{ display:flex; flex-direction:column; gap:10px; }
+  .subject-row{
+    display:flex; justify-content:space-between; align-items:center;
+    background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:13px 16px;
+  }
+  .subject-name{ font-size:14px; display:flex; align-items:center; gap:9px; }
+  .dot{ width:8px; height:8px; border-radius:50%; }
+  .subject-time{ font-family:'JetBrains Mono', monospace; font-size:13px; color:var(--text-muted); }
+
+  /* ---------- Log view ---------- */
+  .day-group{ margin-bottom:20px; }
+  .day-header{
+    display:flex; justify-content:space-between; align-items:baseline;
+    margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--line);
+  }
+  .day-title{ font-family:'Space Grotesk', sans-serif; font-size:14px; font-weight:600; }
+  .day-total{ font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--amber); }
+  .session-row{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:11px 4px;
+  }
+  .session-left{ display:flex; align-items:center; gap:10px; }
+  .session-subject{ font-size:14px; }
+  .session-time{ font-size:11px; color:var(--text-faint); font-family:'JetBrains Mono', monospace; }
+  .session-dur{ font-family:'JetBrains Mono', monospace; font-size:13px; color:var(--text-muted); }
+  .del-btn{
+    background:none; border:none; color:var(--text-faint); font-size:16px; padding:4px 8px; margin-left:6px;
+  }
+
+  .empty{
+    text-align:center; padding:60px 20px; color:var(--text-faint);
+  }
+  .empty-title{ font-family:'Space Grotesk', sans-serif; color:var(--text-muted); font-size:15px; margin-bottom:6px; }
+  .empty-sub{ font-size:12.5px; line-height:1.5; }
+
+  /* ---------- Bottom Nav ---------- */
+  nav{
+    position:fixed;
+    bottom:0; left:0; right:0;
+    display:flex; justify-content:center;
+  }
+  .nav-inner{
+    width:100%; max-width:460px;
+    background:rgba(27,31,44,0.92);
+    backdrop-filter:blur(14px);
+    border-top:1px solid var(--line);
+    display:flex;
+    padding: 10px 24px max(10px, env(safe-area-inset-bottom)) 24px;
+  }
+  .nav-btn{
+    flex:1; display:flex; flex-direction:column; align-items:center; gap:5px;
+    background:none; border:none; color:var(--text-faint); font-family:'Inter'; font-size:10.5px;
+    padding:6px 0;
+  }
+  .nav-btn.active{ color:var(--amber); }
+  .nav-btn svg{ width:20px; height:20px; }
+
+  ::selection{ background:var(--amber-dim); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="wordmark">LAMP<span>LIGHT</span></div>
+    <div class="date-chip" id="todayLabel"></div>
+  </header>
+
+  <main>
+
+    <!-- TIMER VIEW -->
+    <section class="view active" id="view-timer">
+      <div class="ring-wrap">
+        <svg class="candle-svg" viewBox="0 0 200 260">
+          <!-- holder base -->
+          <ellipse cx="100" cy="238" rx="46" ry="9" fill="#1B1F2C" stroke="rgba(242,166,90,0.15)"></ellipse>
+          <rect x="70" y="230" width="60" height="10" rx="3" fill="#232840"></rect>
+
+          <!-- melted wax puddle (grows as candle melts) -->
+          <ellipse id="waxPuddle" cx="100" cy="231" rx="8" ry="4" fill="#F1E4C9" opacity="0"></ellipse>
+
+          <!-- side drips -->
+          <rect id="dripLeft" x="76" y="90" width="7" height="0" rx="3.5" fill="#EAD9B2" opacity="0"></rect>
+          <rect id="dripRight" x="118" y="70" width="7" height="0" rx="3.5" fill="#EAD9B2" opacity="0"></rect>
+
+          <!-- wax body: y and height animate down as time passes -->
+          <rect id="waxBody" x="70" y="60" width="60" height="170" rx="10" fill="#F6EAD0"></rect>
+          <rect id="waxShade" x="70" y="60" width="16" height="170" rx="8" fill="#ffffff" opacity="0.35"></rect>
+
+          <!-- wick -->
+          <rect id="wick" x="97.5" y="48" width="5" height="14" rx="2" fill="#3A2E22"></rect>
+
+          <!-- flame -->
+          <g id="flameGroup" class="flame">
+            <ellipse cx="100" cy="34" rx="11" ry="17" fill="#F2A65A" opacity="0.35"></ellipse>
+            <path d="M100 20c7 8 9 14 9 19a9 9 0 1 1-18 0c0-5 2-11 9-19z" fill="#F7B95E"></path>
+            <path d="M100 27c4 5 5 8 5 11a5 5 0 1 1-10 0c0-3 1-6 5-11z" fill="#FFE7B0"></path>
+          </g>
+        </svg>
+
+        <div class="ring-center">
+          <div class="ring-state" id="ringState"></div>
+          <div class="ring-time" id="ringTime">25:00</div>
+          <div class="ring-subject" id="ringSubject">Ready to focus</div>
+        </div>
+
+        <div class="reward-overlay" id="rewardOverlay">
+          <div class="reward-emoji">🎉</div>
+          <div class="reward-title">Congratulations champ,<br>you done it buddy 👏</div>
+          <div class="reward-sub" id="rewardSub">25 minutes of focus, logged.</div>
+        </div>
+      </div>
+
+      <input type="text" class="subject-input" id="subjectInput" placeholder="What are you studying?" maxlength="40">
+      <div class="chip-row" id="recentChips"></div>
+
+      <div class="preset-row" id="presetRow">
+        <div class="preset" data-min="25">25m</div>
+        <div class="preset" data-min="45">45m</div>
+        <div class="preset" data-min="60">60m</div>
+        <div class="preset" data-min="custom">···</div>
+      </div>
+
+      <div class="controls" id="controls">
+        <button class="btn btn-primary" id="startBtn">Start session</button>
+      </div>
+    </section>
+
+    <!-- LOG VIEW -->
+    <section class="view" id="view-log">
+      <div id="logContent"></div>
+    </section>
+
+    <!-- STATS VIEW -->
+    <section class="view" id="view-stats">
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-label">Daily average</div>
+          <div class="stat-value" id="statAvg">0<small>min</small></div>
+          <div class="stat-sub" id="statAvgSub">no sessions yet</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Current streak</div>
+          <div class="stat-value" id="statStreak">0<small>days</small></div>
+          <div class="stat-sub">consecutive study days</div>
+        </div>
+        <div class="stat-card wide">
+          <div class="stat-label">Total time studied</div>
+          <div class="stat-value" id="statTotal">0<small>min</small></div>
+          <div class="stat-sub" id="statTotalSub">across 0 sessions</div>
+        </div>
+      </div>
+
+      <div class="section-title">Last 7 days</div>
+      <div id="weekBars"></div>
+
+      <div class="section-title">By subject</div>
+      <div class="subject-list" id="subjectStats"></div>
+    </section>
+
+  </main>
+
+  <nav>
+    <div class="nav-inner">
+      <button class="nav-btn active" data-view="timer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        Timer
+      </button>
+      <button class="nav-btn" data-view="log">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16M4 12h16M4 19h10"/></svg>
+        Log
+      </button>
+      <button class="nav-btn" data-view="stats">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M12 20V4M20 20v-7"/></svg>
+        Stats
+      </button>
+    </div>
+  </nav>
+
+</div>
+
+<script>
+(function(){
+  let sessions = [];
+  let storageOK = true;
+
+  // ---------- storage ----------
+  const STORAGE_KEY = 'lamplight_sessions';
+  async function loadSessions(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      sessions = raw ? JSON.parse(raw) : [];
+    }catch(e){
+      sessions = [];
+    }
+    renderAll();
+  }
+  async function saveSessions(){
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    }catch(e){ storageOK = false; }
+  }
+
+  // ---------- helpers ----------
+  function todayISO(d){
+    d = d || new Date();
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+  function fmtMinLabel(mins){
+    if(mins < 60) return Math.round(mins) + ' min';
+    const h = Math.floor(mins/60), m = Math.round(mins%60);
+    return h + 'h ' + (m>0? m+'m':'');
+  }
+  function dayShort(iso){
+    const d = new Date(iso + 'T00:00:00');
+    return d.toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric'});
+  }
+  const SUBJECT_COLORS = ['#F2A65A','#6FCF97','#7FB0F2','#D68FE0','#E0A85A','#6FD1C5'];
+  function subjectColor(name){
+    let h = 0;
+    for(let i=0;i<name.length;i++) h = (h*31 + name.charCodeAt(i)) >>> 0;
+    return SUBJECT_COLORS[h % SUBJECT_COLORS.length];
+  }
+
+  document.getElementById('todayLabel').textContent = new Date().toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'});
+
+  // ================= TIMER =================
+  let totalSeconds = 25*60;
+  let remaining = totalSeconds;
+  let timerId = null;
+  let running = false;
+  let paused = false;
+  let selectedPreset = 25;
+  let startedAt = null;
+
+  const ringTime = document.getElementById('ringTime');
+  const ringSubject = document.getElementById('ringSubject');
+  const ringState = document.getElementById('ringState');
+  const subjectInput = document.getElementById('subjectInput');
+  const controls = document.getElementById('controls');
+  const presetRow = document.getElementById('presetRow');
+  const rewardOverlay = document.getElementById('rewardOverlay');
+  const rewardSub = document.getElementById('rewardSub');
+
+  const waxBody = document.getElementById('waxBody');
+  const waxShade = document.getElementById('waxShade');
+  const waxPuddle = document.getElementById('waxPuddle');
+  const dripLeft = document.getElementById('dripLeft');
+  const dripRight = document.getElementById('dripRight');
+  const wick = document.getElementById('wick');
+  const flameGroup = document.getElementById('flameGroup');
+
+  // wax geometry constants (SVG units)
+  const WAX_TOP_FULL = 60;      // y when candle is brand new (unmelted)
+  const WAX_BOTTOM = 230;       // fixed bottom of the candle (sits on the holder)
+  const WAX_MIN_HEIGHT = 22;    // never fully vanishes — small stub remains lit
+
+  function setPreset(mins){
+    if(running) return;
+    selectedPreset = mins;
+    totalSeconds = mins*60;
+    remaining = totalSeconds;
+    flameGroup.classList.remove('out');
+    rewardOverlay.classList.remove('show');
+    updateRing();
+    [...presetRow.children].forEach(el=>{
+      el.classList.toggle('active', el.dataset.min == mins);
+    });
+  }
+
+  presetRow.addEventListener('click', (e)=>{
+    const el = e.target.closest('.preset');
+    if(!el) return;
+    if(el.dataset.min === 'custom'){
+      const val = prompt('Custom duration in minutes:', '30');
+      const n = parseInt(val, 10);
+      if(n && n > 0 && n <= 300){ setPreset(n); }
+      return;
+    }
+    setPreset(parseInt(el.dataset.min,10));
+  });
+
+  function updateRing(){
+    const mm = Math.floor(remaining/60), ss = remaining%60;
+    ringTime.textContent = String(mm).padStart(2,'0') + ':' + String(ss).padStart(2,'0');
+    const frac = totalSeconds > 0 ? remaining/totalSeconds : 0;   // 1 = full candle, 0 = melted down
+    const elapsedFrac = 1 - frac;
+
+    const fullHeight = WAX_BOTTOM - WAX_TOP_FULL;
+    const height = WAX_MIN_HEIGHT + (fullHeight - WAX_MIN_HEIGHT) * frac;
+    const topY = WAX_BOTTOM - height;
+
+    waxBody.setAttribute('y', topY);
+    waxBody.setAttribute('height', height);
+    waxShade.setAttribute('y', topY);
+    waxShade.setAttribute('height', height);
+
+    wick.setAttribute('y', topY - 12);
+    flameGroup.setAttribute('transform', `translate(0, ${topY - WAX_TOP_FULL})`);
+
+    // puddle grows slightly as candle melts
+    const puddleR = 8 + elapsedFrac * 14;
+    waxPuddle.setAttribute('rx', puddleR);
+    waxPuddle.setAttribute('opacity', elapsedFrac > 0.02 ? 0.9 : 0);
+
+    // side drips lengthen as time passes
+    const dripMax = 46;
+    dripLeft.setAttribute('height', Math.max(0, elapsedFrac * dripMax - 4));
+    dripLeft.setAttribute('y', topY + 14);
+    dripLeft.setAttribute('opacity', elapsedFrac > 0.15 ? 0.85 : 0);
+
+    dripRight.setAttribute('height', Math.max(0, elapsedFrac * dripMax * 0.7 - 4));
+    dripRight.setAttribute('y', topY + 6);
+    dripRight.setAttribute('opacity', elapsedFrac > 0.35 ? 0.85 : 0);
+  }
+
+  function renderRecentChips(){
+    const names = [...new Set(sessions.slice().reverse().map(s=>s.subject))].slice(0,6);
+    const wrap = document.getElementById('recentChips');
+    wrap.innerHTML = '';
+    names.forEach(n=>{
+      const c = document.createElement('div');
+      c.className = 'chip';
+      c.textContent = n;
+      c.addEventListener('click', ()=>{ if(!running) subjectInput.value = n; });
+      wrap.appendChild(c);
+    });
+  }
+
+  function renderControls(){
+    if(!running){
+      controls.innerHTML = '<button class="btn btn-primary" id="startBtn">Start session</button>';
+      document.getElementById('startBtn').addEventListener('click', startTimer);
+      ringState.textContent = '';
+    } else {
+      controls.innerHTML = `
+        <button class="btn btn-ghost" id="pauseBtn">${paused? 'Resume':'Pause'}</button>
+        <button class="btn btn-danger" id="stopBtn">Finish</button>
+      `;
+      document.getElementById('pauseBtn').addEventListener('click', togglePause);
+      document.getElementById('stopBtn').addEventListener('click', ()=>finishSession(false));
+      ringState.textContent = paused ? 'Paused' : 'Focusing';
+    }
+  }
+
+  function startTimer(){
+    const subject = subjectInput.value.trim() || 'Study session';
+    subjectInput.value = subject;
+    ringSubject.textContent = subject;
+    running = true; paused = false;
+    startedAt = Date.now();
+    subjectInput.disabled = true;
+    flameGroup.classList.remove('out');
+    rewardOverlay.classList.remove('show');
+    renderControls();
+    tick();
+    timerId = setInterval(tick, 1000);
+  }
+
+  function tick(){
+    if(paused) return;
+    if(remaining <= 0){
+      finishSession(true);
+      return;
+    }
+    updateRing();
+    remaining -= 1;
+    if(remaining < 0) remaining = 0;
+    if(remaining === 0){
+      updateRing();
+      finishSession(true);
+    }
+  }
+
+  function togglePause(){
+    paused = !paused;
+    renderControls();
+  }
+
+  async function finishSession(completedFully){
+    clearInterval(timerId);
+    const elapsedSeconds = completedFully ? totalSeconds : (totalSeconds - remaining);
+    const minutes = Math.max(1, Math.round(elapsedSeconds/60));
+    const subject = subjectInput.value.trim() || 'Study session';
+    const now = new Date();
+
+    if(navigator.vibrate) navigator.vibrate(completedFully ? [120,60,120] : [40]);
+
+    sessions.push({
+      id: 's' + now.getTime(),
+      subject: subject,
+      minutes: minutes,
+      date: todayISO(now),
+      completedAt: now.toISOString()
+    });
+    await saveSessions();
+
+    running = false; paused = false;
+    remaining = totalSeconds;
+    subjectInput.disabled = false;
+    ringSubject.textContent = completedFully ? 'Nice work \u2014 session logged' : 'Session logged';
+    updateRing();
+    renderControls();
+    renderAll();
+
+    if(completedFully){
+      flameGroup.classList.add('out');
+      rewardSub.textContent = `${minutes} minute${minutes===1?'':'s'} of ${subject.toLowerCase()}, fully logged.`;
+      rewardOverlay.classList.add('show');
+      if(navigator.vibrate) navigator.vibrate([80,50,80,50,160]);
+      setTimeout(()=>{ rewardOverlay.classList.remove('show'); }, 4200);
+    }
+  }
+
+  // ================= NAV =================
+  const navBtns = document.querySelectorAll('.nav-btn');
+  navBtns.forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      navBtns.forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+      document.getElementById('view-' + btn.dataset.view).classList.add('active');
+      if(btn.dataset.view === 'stats') renderStats();
+      if(btn.dataset.view === 'log') renderLog();
+    });
+  });
+
+  // ================= LOG =================
+  function renderLog(){
+    const el = document.getElementById('logContent');
+    if(sessions.length === 0){
+      el.innerHTML = `<div class="empty">
+        <div class="empty-title">No sessions yet</div>
+        <div class="empty-sub">Start a timer on the Timer tab.<br>Every finished session shows up here.</div>
+      </div>`;
+      return;
+    }
+    const byDay = {};
+    sessions.slice().reverse().forEach(s=>{
+      (byDay[s.date] = byDay[s.date] || []).push(s);
+    });
+    const days = Object.keys(byDay).sort().reverse();
+    el.innerHTML = days.map(date=>{
+      const list = byDay[date];
+      const total = list.reduce((a,s)=>a+s.minutes,0);
+      const rows = list.map(s=>{
+        const t = new Date(s.completedAt);
+        const timeLabel = t.toLocaleTimeString(undefined,{hour:'numeric', minute:'2-digit'});
+        return `<div class="session-row">
+          <div class="session-left">
+            <span class="dot" style="background:${subjectColor(s.subject)}"></span>
+            <div>
+              <div class="session-subject">${escapeHtml(s.subject)}</div>
+              <div class="session-time">${timeLabel}</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center;">
+            <span class="session-dur">${s.minutes}m</span>
+            <button class="del-btn" data-id="${s.id}">\u2715</button>
+          </div>
+        </div>`;
+      }).join('');
+      return `<div class="day-group">
+        <div class="day-header">
+          <div class="day-title">${date === todayISO() ? 'Today' : dayShort(date)}</div>
+          <div class="day-total">${fmtMinLabel(total)}</div>
+        </div>
+        ${rows}
+      </div>`;
+    }).join('');
+
+    el.querySelectorAll('.del-btn').forEach(btn=>{
+      btn.addEventListener('click', async ()=>{
+        sessions = sessions.filter(s=>s.id !== btn.dataset.id);
+        await saveSessions();
+        renderAll();
+      });
+    });
+  }
+
+  function escapeHtml(str){
+    const d = document.createElement('div');
+    d.textContent = str;
+    return d.innerHTML;
+  }
+
+  // ================= STATS =================
+  function renderStats(){
+    if(sessions.length === 0){
+      document.getElementById('statAvg').innerHTML = '0<small>min</small>';
+      document.getElementById('statAvgSub').textContent = 'no sessions yet';
+      document.getElementById('statStreak').innerHTML = '0<small>days</small>';
+      document.getElementById('statTotal').innerHTML = '0<small>min</small>';
+      document.getElementById('statTotalSub').textContent = 'across 0 sessions';
+      document.getElementById('weekBars').innerHTML = `<div class="empty" style="padding:24px 0;"><div class="empty-sub">Your daily totals will appear here once you log a session.</div></div>`;
+      document.getElementById('subjectStats').innerHTML = '';
+      return;
+    }
+
+    const byDay = {};
+    sessions.forEach(s=>{ byDay[s.date] = (byDay[s.date]||0) + s.minutes; });
+    const dayKeys = Object.keys(byDay);
+    const totalMinutes = sessions.reduce((a,s)=>a+s.minutes,0);
+    const avg = totalMinutes / dayKeys.length;
+
+    document.getElementById('statAvg').innerHTML = fmtMinLabel(avg).replace(' ', '<small>').concat('</small>');
+    document.getElementById('statAvgSub').textContent = `over ${dayKeys.length} study day${dayKeys.length===1?'':'s'}`;
+    document.getElementById('statTotal').innerHTML = fmtMinLabel(totalMinutes).replace(' ', '<small>').concat('</small>');
+    document.getElementById('statTotalSub').textContent = `across ${sessions.length} session${sessions.length===1?'':'s'}`;
+
+    // streak
+    let streak = 0;
+    let cursor = new Date();
+    if(!byDay[todayISO(cursor)]){
+      cursor.setDate(cursor.getDate()-1);
+    }
+    while(byDay[todayISO(cursor)]){
+      streak++;
+      cursor.setDate(cursor.getDate()-1);
+    }
+    document.getElementById('statStreak').innerHTML = streak + '<small>day'+(streak===1?'':'s')+'</small>';
+
+    // last 7 days bars
+    const week = [];
+    for(let i=6;i>=0;i--){
+      const d = new Date();
+      d.setDate(d.getDate()-i);
+      const iso = todayISO(d);
+      week.push({iso, mins: byDay[iso]||0, label: d.toLocaleDateString(undefined,{weekday:'short'})});
+    }
+    const maxMin = Math.max(...week.map(w=>w.mins), 1);
+    document.getElementById('weekBars').innerHTML = week.map(w=>`
+      <div class="bar-row">
+        <div class="bar-label">${w.label}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${(w.mins/maxMin*100).toFixed(0)}%"></div></div>
+        <div class="bar-val">${w.mins>0? w.mins+'m':'\u2014'}</div>
+      </div>
+    `).join('');
+
+    // by subject
+    const bySubject = {};
+    sessions.forEach(s=>{ bySubject[s.subject] = (bySubject[s.subject]||0) + s.minutes; });
+    const subjEntries = Object.entries(bySubject).sort((a,b)=>b[1]-a[1]);
+    document.getElementById('subjectStats').innerHTML = subjEntries.map(([name,mins])=>`
+      <div class="subject-row">
+        <div class="subject-name"><span class="dot" style="background:${subjectColor(name)}"></span>${escapeHtml(name)}</div>
+        <div class="subject-time">${fmtMinLabel(mins)}</div>
+      </div>
+    `).join('');
+  }
+
+  function renderAll(){
+    renderRecentChips();
+    updateRing();
+    renderControls();
+    const activeView = document.querySelector('.nav-btn.active').dataset.view;
+    if(activeView === 'log') renderLog();
+    if(activeView === 'stats') renderStats();
+  }
+
+  // init
+  setPreset(25);
+  loadSessions();
+
+  if('serviceWorker' in navigator){
+    window.addEventListener('load', ()=>{
+      navigator.serviceWorker.register('service-worker.js').catch(()=>{});
+    });
+  }
+})();
+</script>
+</body>
+</html>
